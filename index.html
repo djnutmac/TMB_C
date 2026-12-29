@@ -16,11 +16,11 @@ function clock(){$('clock').textContent=fmt({weekday:'short',day:'2-digit',month
 function status(msg,bad=false){$('status').textContent=msg;$('status').style.color=bad?'#b71c1c':'#495665'}
 /* --- Collegamento: prima Worker, poi diretto --- */
 const proxyOk=/^https:\/\//.test(CONFIG.PROXY_URL)&&!CONFIG.PROXY_URL.includes('TUO-ACCOUNT');
-let proxyDown=sessionStorage.getItem('tmbProxyDown')==='1',via='';
+let proxyDown=false,via='';sessionStorage.removeItem('tmbProxyDown');
 async function fetchJSON(u,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
 async function api(path){
   if(proxyOk&&!proxyDown){const base=CONFIG.PROXY_URL.endsWith('/')?CONFIG.PROXY_URL:CONFIG.PROXY_URL+'/';
-    try{const d=await fetchJSON(base+path,5000);via='Worker';return d}catch(e){if(e.name==='AbortError'||e instanceof TypeError){proxyDown=true;sessionStorage.setItem('tmbProxyDown','1')}}}
+    try{const d=await fetchJSON(base+path,/^transit\//.test(path)?20000:6000);via='Worker';return d}catch(e){if(e instanceof TypeError){proxyDown=true}}}
   const u=new URL('https://api.tmb.cat/v1/'+path);u.searchParams.set('app_id',CONFIG.APP_ID);u.searchParams.set('app_key',CONFIG.APP_KEY);
   const d=await fetchJSON(u.toString(),10000);via='diretto';return d}
 const features=x=>Array.isArray(x?.features)?x.features:[];
@@ -86,14 +86,22 @@ async function loadAmbLine(c){const l=state.lines.find(f=>String(f.properties.CO
 async function loadAmbLines(){try{const d=await fetchJSON('data/amb/lines.json',15000);(d.lines||[]).forEach(l=>ambById.set(String(l.id),l));const names=new Set(state.lines.map(f=>String(f.properties.NOM_LINIA).toUpperCase()));const add=(d.lines||[]).filter(l=>l.name&&!names.has(String(l.name).toUpperCase())).map(l=>({type:'Feature',amb:true,properties:{CODI_LINIA:'amb:'+l.id,NOM_LINIA:l.name,DESC_LINIA:l.desc||'',DESTI_LINIA:l.dirs?.[0]||'Andata',ORIGEN_LINIA:l.dirs?.[1]||'Ritorno',COLOR_LINIA:l.color,COLOR_TEXT_LINIA:l.text,AMB_FILE:l.file,AMB:true}}));state.lines=state.lines.concat(add).sort((a,b)=>String(a.properties.NOM_LINIA).localeCompare(String(b.properties.NOM_LINIA),'it',{numeric:true}));return add.length}catch(e){return -1}}
 /* --- Tempo reale AMB (feed ufficiale GTFS-Realtime, letto dal Worker) --- */
 const nz=x=>String(x||'').replace(/^0+/,'');
+/* Piano B senza Worker (es. PC aziendale): legge direttamente il feed ufficiale AMB, se il server lo consente */
+const AMB_RT='https://www.ambmobilitat.cat/transit/trips-updates/trips.bin';
+function pbVar(b,p){let r=0,m=1,x;do{x=b[p.i++];r+=(x&127)*m;m*=128}while(x&128);return r}
+function pbDec(b){const p={i:0},o={};while(p.i<b.length){const k=pbVar(b,p),f=Math.floor(k/8),t=k&7;let v;if(t===0)v=pbVar(b,p);else if(t===2){const n=pbVar(b,p);v=b.subarray(p.i,p.i+n);p.i+=n}else if(t===1){p.i+=8;continue}else if(t===5){p.i+=4;continue}else break;(o[f]=o[f]||[]).push(v)}return o}
+const tdec=new TextDecoder(),pbStr=v=>v?tdec.decode(v):'';
+let ambFeed={t:0,trips:null};
+async function ambDirect(id){if(!ambFeed.trips||Date.now()-ambFeed.t>25000){const c=new AbortController(),tm=setTimeout(()=>c.abort(),12000);let buf;try{const r=await fetch(AMB_RT,{signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);buf=new Uint8Array(await r.arrayBuffer())}finally{clearTimeout(tm)}
+  const msg=pbDec(buf),trips=[];for(const e of msg[2]||[]){const en=pbDec(e);if(!en[3])continue;const tu=pbDec(en[3][0]),tr=tu[1]?pbDec(tu[1][0]):{};const st=(tu[2]||[]).map(x=>{const q=pbDec(x),ev=q[2]?pbDec(q[2][0]):(q[3]?pbDec(q[3][0]):{});return{stop:pbStr(q[4]?.[0]),time:ev[2]?.[0]||0}});const tid=pbStr(tr[1]?.[0]);trips.push({route:pbStr(tr[5]?.[0])||tid.split('.')[0],st})}ambFeed={t:Date.now(),trips}}
+ const now=Date.now()/1000,out=[];for(const t of ambFeed.trips)for(const x of t.st)if(nz(x.stop)===nz(id)&&x.time>now-60)out.push({route_id:t.route,last_stop:t.st[t.st.length-1]?.stop||'',time:x.time*1000});return{arrivi:out.sort((a,b)=>a.time-b.time).slice(0,10)}}
 async function ambDest(routeId,lastStop){const l=ambById.get(String(routeId));if(!l?.file)return'';try{const d=await ambFile(l.file);for(const dir of d.dirs||[]){const s=(dir.stops||[]).find(x=>nz(x.id)===nz(lastStop)||nz(x.code)===nz(lastStop));if(s)return s.name}}catch(e){}return''}
 async function miniAmb(m,id,name){const head=`<div class="mini"><div class="mini-h"><b>${esc(name)}</b><span>AMB ${esc(id)}</span></div>`;
- if(!proxyOk||proxyDown){m.setPopupContent(head+'<div class="mini-row"><span></span>Tempo reale AMB disponibile solo tramite Worker<span></span></div></div>');return}
- m.setPopupContent(head+'<div class="mini-row"><span></span>Caricamento…<span></span></div></div>');
- try{const base=CONFIG.PROXY_URL.endsWith('/')?CONFIG.PROXY_URL:CONFIG.PROXY_URL+'/';const d=await fetchJSON(base+'amb/stop/'+encodeURIComponent(id),8000);const arr=(d.arrivi||[]).filter(a=>a.time>Date.now()-60000).slice(0,6);
+  m.setPopupContent(head+'<div class="mini-row"><span></span>Caricamento…<span></span></div></div>');
+ try{const base=CONFIG.PROXY_URL.endsWith('/')?CONFIG.PROXY_URL:CONFIG.PROXY_URL+'/';let d;if(proxyOk&&!proxyDown){try{d=await fetchJSON(base+'amb/stop/'+encodeURIComponent(id),8000)}catch(e){if(e instanceof TypeError)proxyDown=true;else throw e}}if(!d)d=await ambDirect(id);const arr=(d.arrivi||[]).filter(a=>a.time>Date.now()-60000).slice(0,6);
   const rows=await Promise.all(arr.map(async a=>{const l=ambById.get(String(a.route_id));const dest=await ambDest(a.route_id,a.last_stop);return{line:l?.name||a.route_id||'?',dest:dest||'',eta:a.time}}));
   if(!m.isPopupOpen())return;m.setPopupContent(head+(rows.length?rows.map(a=>`<div class="mini-row">${badge(a.line)}<span class="mini-d">${esc(a.dest)}</span><em>${minutes(a.eta)<1?'ora':minutes(a.eta)+"'"}</em></div>`).join(''):'<div class="mini-row"><span></span>Nessun passaggio previsto<span></span></div>')+'<div class="muted" style="font-size:11px;color:#9aa5b1;margin-top:6px">Fonte: AMB tempo reale</div></div>')}
- catch(e){if(m.isPopupOpen())m.setPopupContent(head+'<div class="mini-row"><span></span>Tempo reale AMB non disponibile<span></span></div></div>')}}
+ catch(e){if(m.isPopupOpen())m.setPopupContent(head+'<div class="mini-row"><span></span>'+(e instanceof TypeError?'Tempo reale AMB non raggiungibile da questa rete':'Tempo reale AMB non disponibile ('+esc(e.message)+')')+'<span></span></div></div>')}}
 async function getLineStops(c){if(String(c).startsWith('amb:')){if(!lineStopsCache.has(c))lineStopsCache.set(c,loadAmbLine(c).catch(e=>{lineStopsCache.delete(c);throw e}));return lineStopsCache.get(c)}if(!lineStopsCache.has(c))lineStopsCache.set(c,api('transit/linies/bus/'+c+'/parades/').then(features).catch(e=>{lineStopsCache.delete(c);throw e}));return lineStopsCache.get(c)}
 async function chooseLine(c){state.line=state.lines.find(f=>String(f.properties.CODI_LINIA)===String(c));if(!state.line)return;state.dir='A';$('lineDetail').innerHTML='<p>Caricamento percorso…</p>';$('lineDetail').scrollIntoView({behavior:'smooth'});try{state.lineStops=await getLineStops(c);renderLineDetail()}catch(e){$('lineDetail').innerHTML='<p class="error">'+esc(e.message)+'</p>'}}
 const directionStops=()=>state.lineStops.filter(f=>String(f.properties.SENTIT||'').toUpperCase()===state.dir).sort((a,b)=>Number(a.properties.ORDRE)-Number(b.properties.ORDRE));
