@@ -14,19 +14,49 @@ def rows(z, name):
     if name not in z.namelist():
         return
     with z.open(name) as f:
-        yield from csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig"))
+        for r in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")):
+            # Renfe usa intestazioni/valori con spazi: li ripuliamo
+            yield {(k or "").strip(): (v or "").strip() for k, v in r.items()}
 
 def hexcol(v):
     v = (v or "").strip().lstrip("#")
     return "#" + v if len(v) == 6 else None
 
-def fgc_zip_url():
-    d = json.loads(get(FGC_RECORDS))
-    for r in d.get("results", []):
-        for v in r.values():
-            if isinstance(v, dict) and v.get("url"):
-                return v["url"]
-    raise RuntimeError("URL GTFS FGC non trovato")
+FGC_API = "https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/gtfs_zip"
+
+def collect_urls(obj, out):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in ("url", "href") and isinstance(v, str) and v.startswith("http"):
+                out.append(v)
+            else:
+                collect_urls(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            collect_urls(v, out)
+
+def fgc_zip():
+    """Prova tutti i link del dataset gtfs_zip finche' trova un vero file ZIP."""
+    urls = []
+    for src in (FGC_RECORDS, FGC_API + "/attachments", FGC_API):
+        try:
+            collect_urls(json.loads(get(src)), urls)
+        except Exception as e:
+            print("  avviso FGC:", src, e)
+    seen = set()
+    for u in urls:
+        if u in seen or "/catalog/datasets?" in u:
+            continue
+        seen.add(u)
+        try:
+            data = get(u)
+        except Exception as e:
+            print("  link FGC non scaricabile:", u, e); continue
+        if data[:2] == b"PK":
+            print("  ZIP FGC trovato:", u, len(data), "byte")
+            return data
+        print("  non e' uno ZIP:", u, data[:80])
+    raise RuntimeError("nessun file ZIP trovato fra %d link" % len(seen))
 
 def process(data, use_bbox):
     z = zipfile.ZipFile(io.BytesIO(data))
@@ -48,7 +78,7 @@ def process(data, use_bbox):
         if sid in stops:
             touched.add(tid)
         try:
-            seq = int(r["stop_sequence"])
+            seq = int(r.get("stop_sequence", ""))
         except ValueError:
             continue
         if tid not in last or seq > last[tid][0]:
@@ -82,7 +112,7 @@ def main():
     except Exception as e:
         errors += 1; print("ERRORE Renfe:", e)
     try:
-        save("fgc.json", process(get(fgc_zip_url()), False))
+        save("fgc.json", process(fgc_zip(), False))
     except Exception as e:
         errors += 1; print("ERRORE FGC:", e)
     if errors == 2:
