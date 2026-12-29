@@ -1,4 +1,4 @@
-name: Aggiorna dati AMB
+name: Aggiorna dati AMB e treni
 
 on:
   schedule:
@@ -7,6 +7,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: amb-data
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -18,9 +22,14 @@ jobs:
           python-version: '3.12'
       - name: Genera dati AMB
         run: python scripts/build_amb.py
+      - name: Genera dati Rodalies e FGC
+        run: python scripts/build_rail.py
       - name: Salva nel repository
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/amb
-          git diff --cached --quiet || (git commit -m "Aggiorna dati AMB" && git push)
+          git add -A data/amb data/rail
+          if git diff --cached --quiet; then echo "Nessuna modifica"; exit 0; fi
+          git commit -m "Aggiorna dati AMB e treni"
+          git pull --rebase origin main
+          git push
