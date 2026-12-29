@@ -2,7 +2,7 @@
 import csv, io, json, os, sys, urllib.request, zipfile
 
 RENFE_URL = "https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip"
-FGC_RECORDS = "https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/gtfs_zip/records?limit=5"
+FGC_RECORDS = "https://dadesobertes.fgc.cat/api/explore/v2.1/catalog/datasets/gtfs_zip/records?limit=50"
 BBOX = (40.5, 42.9, 0.1, 3.4)   # Catalogna (lat min, lat max, lon min, lon max)
 OUT = os.path.join("data", "rail")
 
@@ -43,7 +43,7 @@ def fgc_zip():
             collect_urls(json.loads(get(src)), urls)
         except Exception as e:
             print("  avviso FGC:", src, e)
-    seen = set()
+    seen, parts = set(), {}
     for u in urls:
         if u in seen or "/catalog/datasets?" in u:
             continue
@@ -55,7 +55,23 @@ def fgc_zip():
         if data[:2] == b"PK":
             print("  ZIP FGC trovato:", u, len(data), "byte")
             return data
-        print("  non e' uno ZIP:", u, data[:80])
+        # FGC pubblica i file GTFS separati: li riconosco dall'intestazione
+        head = data[:300].decode("utf-8-sig", "ignore").split("\n")[0].replace(" ", "")
+        cols = set(head.split(","))
+        name = ("stop_times.txt" if {"trip_id", "stop_id", "stop_sequence"} <= cols else
+                "trips.txt" if {"trip_id", "route_id", "service_id"} <= cols else
+                "stops.txt" if {"stop_id", "stop_lat", "stop_lon"} <= cols else
+                "routes.txt" if {"route_id", "route_short_name"} <= cols or {"route_id", "route_type"} <= cols else None)
+        if name and name not in parts:
+            parts[name] = data
+            print("  file FGC:", name, len(data), "byte")
+    if {"stops.txt", "trips.txt", "stop_times.txt", "routes.txt"} <= set(parts):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n, d in parts.items():
+                z.writestr(n, d)
+        return buf.getvalue()
+    print("  file FGC trovati:", sorted(parts))
     raise RuntimeError("nessun file ZIP trovato fra %d link" % len(seen))
 
 def process(data, use_bbox):
