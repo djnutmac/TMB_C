@@ -88,7 +88,7 @@ def process(data, use_bbox):
         stops[s["stop_id"].strip()] = {"id": s["stop_id"].strip(), "name": s.get("stop_name", "").strip(),
                                        "lat": round(la, 6), "lon": round(lo, 6)}
     trips = {t["trip_id"]: (t["route_id"], (t.get("trip_headsign") or "").strip()) for t in rows(z, "trips.txt")}
-    touched, last = set(), {}
+    touched, first, last = set(), {}, {}
     for r in rows(z, "stop_times.txt"):
         tid, sid = r["trip_id"], r["stop_id"].strip()
         if sid in stops:
@@ -97,6 +97,8 @@ def process(data, use_bbox):
             seq = int(r.get("stop_sequence", ""))
         except ValueError:
             continue
+        if tid not in first or seq < first[tid][0]:
+            first[tid] = (seq, sid)
         if tid not in last or seq > last[tid][0]:
             last[tid] = (seq, sid)
     out_trips, used_routes = {}, set()
@@ -106,7 +108,8 @@ def process(data, use_bbox):
         rid, head = trips[tid]
         if not head and tid in last:
             head = names.get(last[tid][1], "")
-        out_trips[tid] = [rid, head]
+        origin = names.get(first[tid][1], "") if tid in first else ""
+        out_trips[tid] = [rid, head, origin]
         used_routes.add(rid)
     routes = {}
     for r in rows(z, "routes.txt"):
