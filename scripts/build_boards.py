@@ -121,8 +121,11 @@ def deduplicate(rows):
                     return False
                 if c[ix] is not None and abs(c[ix] - r[ix]) > 180:
                     return False
-            # Se i due feed usano nomi diversi per lo stesso capolinea, il numero
-            # commerciale e i due orari rimangono i controlli principali.
+            # Non fondere servizi che hanno lo stesso numero e ora ma
+            # destinazioni diverse (es. R13 La Plana vs Regional Lleida).
+            # In caso di nomi mancanti o diversi, e' piu' sicuro conservarli.
+            if not c[7] or not r[7] or norm(c[7]).strip() != norm(r[7]).strip():
+                return False
             return True
         if any(same(c) for c in cer):
             removed += 1
