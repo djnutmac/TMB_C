@@ -69,7 +69,7 @@ function drawMetroMarkers(c){for(const s of metroNear(c)){const mk=L.marker(s.po
 /* --- Rodalies (Renfe) e FGC in tempo reale --- */
 const rail={renfe:null,fgc:null,loading:null};
 const RAIL_OP={renfe:{label:'Rodalies',col:'#e0001a',ico:'R'},fgc:{label:'FGC',col:'#e36b00',ico:'F'}};
-function loadRail(){if(!rail.loading)rail.loading=Promise.all(['renfe','fgc'].map(op=>fetchJSON('data/rail/'+op+'.json',25000).then(d=>{rail[op]=d}).catch(()=>{rail[op]=null})));return rail.loading}
+function loadRail(){if(!rail.loading)rail.loading=Promise.all(['renfe','fgc'].map(op=>fetchJSON('data/rail/'+op+'.json?v='+Math.floor(Date.now()/300000),25000).then(d=>{rail[op]=d}).catch(()=>{rail[op]=null})));return rail.loading}
 function railNear(c,r=350){const p=coord(getStop(c));if(!p)return[];const m=new Map();for(const op of['renfe','fgc'])for(const s of rail[op]?.stations||[]){if(Math.abs(s.lat-p[0])>.005||Math.abs(s.lon-p[1])>.006)continue;const d=map.distance(p,[s.lat,s.lon]);if(d>r)continue;const k=op+'|'+normalize(s.name);if(!m.has(k))m.set(k,{op,name:s.name,ids:[],d,pos:[s.lat,s.lon]});const o=m.get(k);o.ids.push(s.id);if(d<o.d){o.d=d;o.pos=[s.lat,s.lon]}}return[...m.values()].sort((a,b)=>a.d-b.d)}
 const shortFromRoute=r=>{const m=String(r||'').match(/(R\d+[NS]?|RG\d|RL\d|RT\d|S\d+|L\d+)$/i);return m?m[1].toUpperCase():''};
 async function railTrains(op,ids){if(!proxyOk)throw Error('Tempo reale treni disponibile solo tramite Worker');const base=CONFIG.PROXY_URL.endsWith('/')?CONFIG.PROXY_URL:CONFIG.PROXY_URL+'/';let d;try{d=await fetchJSON(base+'rail/'+op+'/'+encodeURIComponent(ids.join(',')),12000)}catch(e){if(e instanceof TypeError)throw Error('Worker non raggiungibile da questa rete');throw e}
