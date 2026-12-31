@@ -1,0 +1,34 @@
+name: Aggiorna durate autobus GTFS TMB v0.43
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 4 * * 2'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build scheduled bus durations with GTFS stop IDs
+        env:
+          TMB_APP_ID: ${{ secrets.TMB_APP_ID }}
+          TMB_APP_KEY: ${{ secrets.TMB_APP_KEY }}
+        run: python scripts/build_bus_durations_v0.43.py
+      - name: Commit updated JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/bus/bus_durations.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update bus durations GTFS v0.43"
+            git push
+          fi
