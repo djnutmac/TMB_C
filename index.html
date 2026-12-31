@@ -4,7 +4,7 @@
 /* ============ CONFIGURAZIONE ============
    PROXY_URL: indirizzo del tuo Cloudflare Worker (con / finale).
    Se il Worker non risponde (es. rete aziendale) l'app chiama direttamente api.tmb.cat con le chiavi sotto. */
-const CONFIG={PROXY_URL:'https://tmb-proxy.djnutmac.workers.dev/',APP_ID:'a5d88368',APP_KEY:'4a578607c30c461a8fd7729700711337'};
+const CONFIG={PROXY_URL:'https://tmb-proxy.djnutmac.workers.dev/',APP_ID:'',APP_KEY:''};
 /* ======================================== */
 (()=>{'use strict';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,6 +21,7 @@ async function fetchJSON(u,ms){const c=new AbortController(),t=setTimeout(()=>c.
 async function api(path){
   if(proxyOk&&!proxyDown){const base=CONFIG.PROXY_URL.endsWith('/')?CONFIG.PROXY_URL:CONFIG.PROXY_URL+'/';
     try{const d=await fetchJSON(base+path,/^transit\//.test(path)?20000:6000);via='Worker';return d}catch(e){if(e instanceof TypeError){proxyDown=true}}}
+  if(!CONFIG.APP_ID||!CONFIG.APP_KEY)throw Error('Worker TMB non raggiungibile');
   const u=new URL('https://api.tmb.cat/v1/'+path);u.searchParams.set('app_id',CONFIG.APP_ID);u.searchParams.set('app_key',CONFIG.APP_KEY);
   const d=await fetchJSON(u.toString(),10000);via='diretto';return d}
 const features=x=>Array.isArray(x?.features)?x.features:[];
@@ -228,7 +229,7 @@ function favoritesPanel(){return `<h2>Preferiti</h2><p class="muted">Salvati in 
 const routeChoice={from:null,to:null},routeInput={from:'',to:''};
 let routeRequest=0;
 const routePlaces={from:[],to:[]};
-function routePanel(){return `<h2>Percorso a piedi + mezzi</h2>${['from','to'].map(k=>`<label for="${k}">${k==='from'?'Partenza':'Destinazione'}</label><div class="row"><div class="route-field"><input id="${k}" class="field" autocomplete="off" aria-autocomplete="list" aria-controls="${k}Suggestions" placeholder="Cerca fermata, stazione o indirizzo" value="${esc(routeInput[k])}"><div class="route-choice" id="${k}Choice">${routeChoice[k]?'✓ '+esc(routeChoice[k].name):'Seleziona un suggerimento per confermare il luogo'}</div><div class="route-suggestions hidden" id="${k}Suggestions" role="listbox"></div></div><button type="button" data-gps="${k}" title="Usa la mia posizione">📍</button></div>`).join('')}<div class="row" style="margin:8px 0 12px"><button type="button" id="swapRoute">⇅ Scambia partenza e destinazione</button></div><button id="plan" class="primary">Calcola percorso</button><div id="routeResult"></div><p class="muted">Scegli un risultato prima di calcolare. Suggerimenti da TMB, metro, FGC e OpenStreetMap; percorsi dal pianificatore TMB.</p>`}
+function routePanel(){return `<h2>Percorso a piedi + mezzi</h2>${['from','to'].map(k=>`<label for="${k}">${k==='from'?'Partenza':'Destinazione'}</label><div class="row"><div class="route-field"><input id="${k}" class="field" autocomplete="off" aria-autocomplete="list" aria-controls="${k}Suggestions" placeholder="Cerca fermata, stazione o indirizzo" value="${esc(routeInput[k])}"><div class="route-choice" id="${k}Choice">${routeChoice[k]?'✓ '+esc(routeChoice[k].name):'Seleziona un suggerimento per confermare il luogo'}</div><div class="route-suggestions hidden" id="${k}Suggestions" role="listbox"></div></div><button type="button" data-gps="${k}" title="Usa la mia posizione">📍</button></div>`).join('')}<div class="row" style="margin:8px 0 12px"><button type="button" id="swapRoute">⇅ Scambia partenza e destinazione</button></div><button id="plan" class="primary">Calcola percorso</button><div id="routeResult"></div><div id="routeBusAlternatives"></div><p class="muted">Scegli un risultato prima di calcolare. Suggerimenti da TMB, metro, FGC e OpenStreetMap; percorsi dal pianificatore TMB.</p>`}
 function routeLocal(q){const nq=normalize(q).trim();if(nq.length<3)return [];
  const list=[],seen=new Set();const add=(name,lat,lon,type)=>{if(!Number.isFinite(lat)||!Number.isFinite(lon))return;const key=normalize(name)+'|'+lat.toFixed(4)+'|'+lon.toFixed(4);if(seen.has(key))return;seen.add(key);list.push({name,lat,lon,type})};
  for(const f of state.stops){const p=coord(f),name=stopLabel(f);if(p&&normalize(name).includes(nq))add(name,p[0],p[1],'Fermata bus')}
@@ -250,7 +251,7 @@ function swapRoute(){for(const k of ['from','to'])routeInput[k]=$(k)?.value||rou
 function decPL(s){let i=0,la=0,lo=0,c=[];while(i<s.length){let b,sh=0,r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);la+=(r&1)?~(r>>1):(r>>1);sh=0;r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);lo+=(r&1)?~(r>>1):(r>>1);c.push([la/1e5,lo/1e5])}return c}
 const ICON={WALK:'🚶',BUS:'🚌',SUBWAY:'🚇',TRAM:'🚋',RAIL:'🚆',FUNICULAR:'🚞',CABLE_CAR:'🚡'};
 async function plan(){const out=$('routeResult');if(!routeChoice.from||!routeChoice.to){out.innerHTML='<p class="notice">Seleziona partenza e destinazione dai suggerimenti prima di calcolare.</p>';return}
- const a=[routeChoice.from.lat,routeChoice.from.lon],b=[routeChoice.to.lat,routeChoice.to.lon];state.route.from=a;state.route.to=b;out.innerHTML='<p class="muted">Calcolo in corso…</p>';
+ const a=[routeChoice.from.lat,routeChoice.from.lon],b=[routeChoice.to.lat,routeChoice.to.lon];state.route.from=a;state.route.to=b;out.innerHTML='<p class="muted">Calcolo in corso…</p>';const alt=$('routeBusAlternatives');if(alt)alt.innerHTML='<p class="muted">Verifica collegamenti autobus indipendenti dal Planner…</p>';
  try{const parts=Object.fromEntries(fmt({year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
  const d=await api(`planner/plan?fromPlace=${a[0]},${a[1]}&toPlace=${b[0]},${b[1]}&date=${parts.month}-${parts.day}-${parts.year}&time=${parts.hour}:${parts.minute}&mode=TRANSIT,WALK`);
  const all=Array.isArray(d.plan?.itineraries)?d.plan.itineraries:[];
@@ -258,8 +259,39 @@ async function plan(){const out=$('routeResult');if(!routeChoice.from||!routeCho
  state.routeSort='departure';state.routes=sortRoutes(its);state.routeSel=0;
  const uses46=its.filter(it=>it.legs.some(l=>String(l.routeShortName||l.route||'').trim()==='46'));
  state.plannerInfo={returned:all.length,transit:its.length,line46:uses46.length};
- if(!its.length){out.innerHTML='<div class="notice">Nessun itinerario TMB disponibile tra questi luoghi. Controlla le coordinate selezionate o la copertura del pianificatore.</div>';return}renderRoutes();enrichRouteLive()
+ if(!its.length){out.innerHTML='<div class="notice">Nessun itinerario restituito dal Planner. Verifico comunque gli autobus.</div>';findDirectBusAlternatives(a,b);return}renderRoutes();enrichRouteLive();findDirectBusAlternatives(a,b)
  }catch(e){out.innerHTML='<p class="error">'+esc(e.message)+'</p>'}}
+/* Primo modulo indipendente: collegamenti autobus diretti, con salita e discesa nella corretta sequenza. */
+let directBusSearchVersion=0;
+async function findDirectBusAlternatives(from,to){
+ const version=++directBusSearchVersion,box=$('routeBusAlternatives');if(!box)return;
+ const dist=(a,b)=>map.distance(a,b);
+ const candidates=state.lines.filter(f=>['46','L77','L80','1140'].includes(String(f.properties.NOM_LINIA).toUpperCase()));
+ const output=[];
+ for(const line of candidates){
+  if(version!==directBusSearchVersion)return;
+  const label=String(line.properties.NOM_LINIA);
+  try{
+   const stops=await getLineStops(line.properties.CODI_LINIA);
+   for(const direction of ['A','T']){
+    const ordered=stops.filter(f=>String(f.properties.SENTIT).toUpperCase()===direction).sort((a,b)=>Number(a.properties.ORDRE)-Number(b.properties.ORDRE));
+    const nearOrigin=ordered.map((f,i)=>({f,i,p:coord(f)})).filter(x=>x.p&&dist(from,x.p)<850).sort((a,b)=>dist(from,a.p)-dist(from,b.p)).slice(0,5);
+    const nearDest=ordered.map((f,i)=>({f,i,p:coord(f)})).filter(x=>x.p&&dist(to,x.p)<850).sort((a,b)=>dist(to,a.p)-dist(to,b.p)).slice(0,5);
+    for(const start of nearOrigin)for(const end of nearDest){
+     if(end.i<=start.i)continue;
+     const stopId=code(start.f.properties),walk1=Math.round(dist(from,start.p)),walk2=Math.round(dist(to,end.p));
+     let live=null;
+     if(stopId){try{const data=await api('itransit/bus/parades/'+encodeURIComponent(stopId));const arrivals=parseArrivals(data).filter(x=>String(x.line).toUpperCase()===label.toUpperCase()&&x.eta>Date.now()-30000);live=arrivals[0]||null}catch(e){}}
+     output.push({line:label,direction,start:start.f.properties.NOM_PARADA,end:end.f.properties.NOM_PARADA,walk1,walk2,live,stopId,score:walk1+walk2});
+    }
+   }
+  }catch(e){console.warn('Ricerca autonoma linea '+label,e)}
+ }
+ if(version!==directBusSearchVersion||!$('routeBusAlternatives'))return;
+ const unique=new Map();for(const o of output.sort((a,b)=>a.score-b.score)){const key=o.line+'|'+o.direction;if(!unique.has(key))unique.set(key,o)}
+ const results=[...unique.values()].sort((a,b)=>a.score-b.score).slice(0,8);
+ box.innerHTML='<h3>Autobus: ricerca indipendente dal Planner</h3>'+(results.length?results.map(o=>`<div class="card"><b>🚌 ${esc(o.line)} · collegamento diretto possibile</b><div class="muted">Sali: ${esc(o.start)} · ${o.walk1} m a piedi<br>Scendi: ${esc(o.end)} · ${o.walk2} m a piedi<br>${o.live?'Prossimo passaggio rilevato: '+hm(o.live.eta)+' · verifica direzione e corsa':'Orario di passaggio non verificato'}<br>Arrivo e durata non calcolati: manca la corsa completa verificata.</div></div>`).join(''):'<div class="notice">Nessun collegamento diretto verificabile entro 850 m da entrambi i punti. Le coincidenze L77 → 1140 e L77 → L80 richiedono ancora dati di corsa e trasferimento.</div>');
+}
 /* Ordinamento selezionabile: partenza o arrivo. */
 const transitLegs=it=>(it.legs||[]).filter(l=>l.mode!=='WALK');
 const transferCount=it=>Math.max(0,transitLegs(it).length-1);
