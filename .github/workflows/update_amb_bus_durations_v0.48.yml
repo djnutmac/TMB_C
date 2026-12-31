@@ -1,0 +1,31 @@
+name: Aggiorna durate autobus GTFS AMB v0.48
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 4 * * 2'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build AMB GTFS durations
+        run: python scripts/build_amb_bus_durations_v0.48.py
+      - name: Commit JSON if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/amb/bus_durations.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update AMB bus durations GTFS v0.48"
+            git push
+          fi
